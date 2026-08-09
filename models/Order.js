@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 const orderSchema = new mongoose.Schema({
   userEmail: { type: String, required: true },
   name: { type: String, required: true },
+  phone: { type: String, default: "" },
   bicyclenumber: { type: String, required: true },
   rentalType: { 
     type: String, 

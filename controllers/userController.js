@@ -5,7 +5,7 @@ import jwt from "jsonwebtoken";
 // Get all users (exclude blocked ones)
 export const getAllUsers = async (req, res) => {
   try {
-    const users = await User.find({ isBlocked: false }); // Only not-blocked users
+    const users = await User.find({ isBlocked: false }).select("-password");
     res.json(users);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -15,7 +15,7 @@ export const getAllUsers = async (req, res) => {
 // Create a new user (registration)
 export const createUser = async (req, res) => {
   try {
-    const { name, email, password, type } = req.body;
+    const { name, email, phone, password, type } = req.body;
     const existingUser = await User.findOne({ email });
     if (existingUser)
       return res.status(400).json({ error: "Email already registered" });
@@ -26,13 +26,14 @@ export const createUser = async (req, res) => {
     const user = new User({
       name,
       email,
+      phone: phone || "",
       password: hashedPassword,
       type,
     });
     await user.save();
     res
       .status(201)
-      .json({ message: "User registered successfully", user: { name, email } });
+      .json({ message: "User registered successfully", user: { name, email, phone: user.phone, type: user.type } });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
@@ -46,7 +47,7 @@ export const getUserById = async (req, res) => {
       isBlocked: false,
     });
     if (!user) return res.status(404).json({ error: "User not found" });
-    res.json({ name: user.name, email: user.email });
+    res.json({ name: user.name, email: user.email, phone: user.phone || "", type: user.type });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -55,9 +56,10 @@ export const getUserById = async (req, res) => {
 // Update a user by email
 export const updateUser = async (req, res) => {
   try {
-    const { name, password } = req.body;
+    const { name, phone, password } = req.body;
     const updateData = {};
     if (name) updateData.name = name;
+    if (phone !== undefined) updateData.phone = phone;
     if (password) {
       const salt = await bcrypt.genSalt(10);
       updateData.password = await bcrypt.hash(password, salt);
@@ -66,12 +68,12 @@ export const updateUser = async (req, res) => {
     const user = await User.findOneAndUpdate(
       { email: req.params.email, isBlocked: false },
       { $set: updateData },
-      { new: true, runValidators: true },
+      { new: true, runValidators: true }
     );
     if (!user) return res.status(404).json({ error: "User not found" });
     res.json({
       message: "User updated successfully",
-      user: { name: user.name, email: user.email },
+      user: { name: user.name, email: user.email, phone: user.phone || "", type: user.type },
     });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -93,13 +95,13 @@ export const loginUser = async (req, res) => {
     const token = jwt.sign(
       { id: user._id, email: user.email, type: user.type },
       process.env.JWT_SECRET,
-      { expiresIn: "1d" },
+      { expiresIn: "1d" }
     );
 
     res.json({
       message: "Login successful",
       token,
-      user: { name: user.name, email: user.email, type: user.type },
+      user: { name: user.name, email: user.email, phone: user.phone || "", type: user.type },
     });
   } catch (err) {
     res.status(500).json({ error: err.message });

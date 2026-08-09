@@ -25,40 +25,75 @@ export const getOrdersByEmail = async (req, res) => {
 // Create a new order
 export const createOrder = async (req, res) => {
   try {
-    const { userEmail, name, bicyclenumber, startTime, endTime, rentalType } = req.body;
+    const { userEmail, name, phone, bicyclenumber, startTime, endTime, rentalType } = req.body;
 
     // Validate user exists
     const user = await User.findOne({ email: userEmail, isBlocked: false });
-    if (!user) return res.status(400).json({ error: "User not found or blocked" });
-    if (user.name !== name) return res.status(400).json({ error: "Name does not match user" });
+    if (!user) return res.status(400).json({ error: "User not found or account blocked" });
 
-    // Check if bicycle exists and is available
-    const bicycle = await Bicycle.findOne({ bicyclenumber });
-    if (!bicycle || !bicycle.isAvailable) {
-      return res.status(400).json({ error: "Bicycle is not available" });
+    // If user provided a phone number and didn't have one saved, update user profile automatically
+    if (phone && (!user.phone || user.phone.trim() === "")) {
+      user.phone = phone;
+      await user.save();
     }
 
-    // Calculate totalCost
-    const start = new Date(startTime);
-    let totalCost = 0;
-    if (endTime) {
-      const end = new Date(endTime);
-      if (end <= start) return res.status(400).json({ error: "End time must be after start time" });
+    // Check if bicycle exists
+    const bicycle = await Bicycle.findOne({ bicyclenumber });
+    if (!bicycle) {
+      return res.status(404).json({ error: "Vehicle not found" });
+    }
 
+    const start = new Date(startTime);
+    const end = endTime ? new Date(endTime) : null;
+
+    if (end && end <= start) {
+      return res.status(400).json({ error: "End time must be after start time" });
+    }
+
+    // Check for date-range overlap with existing active orders for this bicycle
+    if (end) {
+      const overlappingOrder = await Order.findOne({
+        bicyclenumber,
+        status: "active",
+        $or: [
+          {
+            startTime: { $lt: end },
+            endTime: { $gt: start }
+          }
+        ]
+      });
+
+      if (overlappingOrder) {
+        return res.status(400).json({
+          error: "This vehicle is already reserved for the selected date & time window."
+        });
+      }
+    }
+
+    // Calculate totalCost with Best-Rate Protection (Cap hourly to daily, daily to weekly)
+    let totalCost = 0;
+    if (end) {
       const durationHours = (end - start) / (1000 * 60 * 60);
       const durationDays = (end - start) / (1000 * 60 * 60 * 24);
       const durationWeeks = (end - start) / (1000 * 60 * 60 * 24 * 7);
 
       switch (rentalType) {
-        case "hourly":
-          totalCost = Math.ceil(durationHours) * bicycle.pricePerHour;
+        case "hourly": {
+          const rawHourly = Math.max(1, Math.ceil(durationHours)) * bicycle.pricePerHour;
+          const maxDailyCap = Math.max(1, Math.ceil(durationDays)) * bicycle.pricePerDay;
+          totalCost = Math.min(rawHourly, maxDailyCap);
           break;
-        case "daily":
-          totalCost = Math.ceil(durationDays) * bicycle.pricePerDay;
+        }
+        case "daily": {
+          const rawDaily = Math.max(1, Math.ceil(durationDays)) * bicycle.pricePerDay;
+          const maxWeeklyCap = Math.max(1, Math.ceil(durationWeeks)) * bicycle.pricePerWeek;
+          totalCost = Math.min(rawDaily, maxWeeklyCap);
           break;
-        case "weekly":
-          totalCost = Math.ceil(durationWeeks) * bicycle.pricePerWeek;
+        }
+        case "weekly": {
+          totalCost = Math.max(1, Math.ceil(durationWeeks)) * bicycle.pricePerWeek;
           break;
+        }
         default:
           return res.status(400).json({ error: "Invalid rental type" });
       }
@@ -66,17 +101,16 @@ export const createOrder = async (req, res) => {
 
     const order = new Order({
       userEmail,
-      name,
+      name: user.name || name,
+      phone: phone || user.phone || "",
       bicyclenumber,
       rentalType,
       startTime: start,
-      endTime: endTime ? new Date(endTime) : null,
+      endTime: end,
       totalCost,
       status: "active",
     });
 
-    bicycle.isAvailable = false;
-    await bicycle.save();
     await order.save();
 
     res.status(201).json(order);
@@ -107,29 +141,36 @@ export const updateOrder = async (req, res) => {
     if (endTime) updateData.endTime = new Date(endTime);
     if (status) updateData.status = status;
 
-    // Recalculate totalCost if endTime is provided
+    // Recalculate totalCost if endTime is updated
     if (endTime) {
       const start = new Date(order.startTime);
       const end = new Date(endTime);
       if (end <= start) return res.status(400).json({ error: "End time must be after start time" });
 
       const bicycle = await Bicycle.findOne({ bicyclenumber: order.bicyclenumber });
-      if (!bicycle) return res.status(400).json({ error: "Bicycle not found" });
+      if (!bicycle) return res.status(400).json({ error: "Vehicle not found" });
 
       const durationHours = (end - start) / (1000 * 60 * 60);
       const durationDays = (end - start) / (1000 * 60 * 60 * 24);
       const durationWeeks = (end - start) / (1000 * 60 * 60 * 24 * 7);
 
       switch (order.rentalType) {
-        case "hourly":
-          updateData.totalCost = Math.ceil(durationHours) * bicycle.pricePerHour;
+        case "hourly": {
+          const rawHourly = Math.max(1, Math.ceil(durationHours)) * bicycle.pricePerHour;
+          const maxDailyCap = Math.max(1, Math.ceil(durationDays)) * bicycle.pricePerDay;
+          updateData.totalCost = Math.min(rawHourly, maxDailyCap);
           break;
-        case "daily":
-          updateData.totalCost = Math.ceil(durationDays) * bicycle.pricePerDay;
+        }
+        case "daily": {
+          const rawDaily = Math.max(1, Math.ceil(durationDays)) * bicycle.pricePerDay;
+          const maxWeeklyCap = Math.max(1, Math.ceil(durationWeeks)) * bicycle.pricePerWeek;
+          updateData.totalCost = Math.min(rawDaily, maxWeeklyCap);
           break;
-        case "weekly":
-          updateData.totalCost = Math.ceil(durationWeeks) * bicycle.pricePerWeek;
+        }
+        case "weekly": {
+          updateData.totalCost = Math.max(1, Math.ceil(durationWeeks)) * bicycle.pricePerWeek;
           break;
+        }
       }
     }
 
@@ -138,15 +179,6 @@ export const updateOrder = async (req, res) => {
       { $set: updateData },
       { new: true, runValidators: true }
     );
-
-    // If order completed, release bicycle
-    if (status === "completed" && updatedOrder) {
-      const bicycle = await Bicycle.findOne({ bicyclenumber: updatedOrder.bicyclenumber });
-      if (bicycle) {
-        bicycle.isAvailable = true;
-        await bicycle.save();
-      }
-    }
 
     res.json(updatedOrder);
   } catch (err) {
@@ -160,16 +192,25 @@ export const deleteOrder = async (req, res) => {
     const order = await Order.findById(req.params.id);
     if (!order) return res.status(404).json({ error: "Order not found" });
 
-    if (order.status === "active") {
-      const bicycle = await Bicycle.findOne({ bicyclenumber: order.bicyclenumber });
-      if (bicycle) {
-        bicycle.isAvailable = true;
-        await bicycle.save();
-      }
-    }
-
     await Order.findByIdAndDelete(req.params.id);
     res.json({ message: "Order cancelled successfully" });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+};
+
+// Get active/booked time ranges for a bicycle
+export const getBicycleAvailability = async (req, res) => {
+  try {
+    const { bicyclenumber } = req.params;
+    const now = new Date();
+    const orders = await Order.find({
+      bicyclenumber,
+      status: "active",
+      $or: [{ endTime: { $gte: now } }, { endTime: null }],
+    }).select("startTime endTime status bicyclenumber");
+
+    res.json(orders);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
