@@ -1,24 +1,22 @@
 import mongoose from "mongoose";
 
 const bicycleSchema = new mongoose.Schema({
-  bicyclenumber: { type: String, required: true, unique: true },
-  name: { type: String, required: true },
-  // vehicleCategory distinguishes bicycles from three-wheelers
+  bicyclenumber: { type: String, required: true, unique: true, trim: true },
+  name: { type: String, required: true, trim: true },
   vehicleCategory: {
     type: String,
     enum: ["bicycle", "threewheeler"],
     default: "bicycle",
     required: true,
   },
-  type: { 
-    type: String, 
-    // Bicycle types + Three Wheeler types combined
+  type: {
+    type: String,
     enum: ["Mountain", "Road", "Hybrid", "Other", "Standard", "Tourist", "AC"],
     required: true,
   },
-  pricePerHour: { type: Number, required: true },
-  pricePerDay: { type: Number, required: true },
-  pricePerWeek: { type: Number, required: true },
+  pricePerHour: { type: Number, required: true, min: 0 },
+  pricePerDay: { type: Number, required: true, min: 0 },
+  pricePerWeek: { type: Number, required: true, min: 0 },
   isAvailable: { type: Boolean, default: true },
   image: { type: String },
   description: { type: String },
