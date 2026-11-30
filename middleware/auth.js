@@ -1,22 +1,30 @@
 import jwt from "jsonwebtoken";
 
 export const verifyToken = (req, res, next) => {
-  const token = req.headers.authorization?.split(" ")[1];
-  if (!token) return res.status(401).json({ error: "Access denied. No token provided." });
+  const authHeader = req.headers.authorization;
+  const [scheme, token] = authHeader?.split(" ") || [];
+
+  if (scheme !== "Bearer" || !token) {
+    return res.status(401).json({ error: "Access denied. Valid bearer token required." });
+  }
 
   try {
-    const verified = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = verified;
+    req.user = jwt.verify(token, process.env.JWT_SECRET);
     next();
-  } catch (err) {
-    res.status(400).json({ error: "Invalid token" });
+  } catch {
+    res.status(401).json({ error: "Invalid or expired token" });
   }
 };
 
 export const isAdmin = (req, res, next) => {
-  if (req.user && req.user.type === "admin") {
-    next();
-  } else {
-    res.status(403).json({ error: "Access denied. Admin only." });
+  if (req.user?.type === "admin") return next();
+  res.status(403).json({ error: "Access denied. Admin only." });
+};
+
+export const isSelfOrAdmin = (req, res, next) => {
+  const requestedEmail = decodeURIComponent(req.params.email || "").trim().toLowerCase();
+  if (req.user?.type === "admin" || req.user?.email?.toLowerCase() === requestedEmail) {
+    return next();
   }
+  res.status(403).json({ error: "Access denied." });
 };
