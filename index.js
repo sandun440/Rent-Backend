@@ -4,6 +4,7 @@ import cors from "cors";
 import dotenv from "dotenv";
 import fs from "fs";
 import path from "path";
+import crypto from "crypto";
 import { fileURLToPath } from "url";
 import bicycleRoutes from "./routes/bicycle.js";
 import userRoutes from "./routes/users.js";
@@ -30,7 +31,6 @@ app.use("/api", bicycleRoutes);
 app.use("/api", userRoutes);
 app.use("/api", orderRoutes);
 
-// Only admins may upload validated image files.
 app.post("/api/upload", verifyToken, isAdmin, (req, res) => {
   try {
     const { image } = req.body;
@@ -44,9 +44,7 @@ app.post("/api/upload", verifyToken, isAdmin, (req, res) => {
 
     const extension = matches[1].split("/")[1].replace("jpeg", "jpg");
     const filename = `bike_${Date.now()}_${crypto.randomUUID()}.${extension}`;
-    const filepath = path.join(uploadsDir, filename);
-    fs.writeFileSync(filepath, buffer);
-
+    fs.writeFileSync(path.join(uploadsDir, filename), buffer);
     res.json({ url: `${req.protocol}://${req.get("host")}/uploads/${filename}` });
   } catch (error) {
     console.error("Upload error:", error);
