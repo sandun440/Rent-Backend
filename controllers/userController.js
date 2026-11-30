@@ -2,74 +2,92 @@ import User from "../models/User.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 
-// Get all users (exclude blocked ones)
+// Get all users (exclude blocked users)
 export const getAllUsers = async (req, res) => {
   try {
     const users = await User.find({ isBlocked: false }).select("-password");
     res.json(users);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Failed to fetch users" });
   }
 };
 
-// Create a new user (registration)
+// Public registration always creates a customer.
+// Admin accounts must be provisioned separately by an administrator.
 export const createUser = async (req, res) => {
   try {
-    const { name, email, phone, password, type } = req.body;
-    const existingUser = await User.findOne({ email });
-    if (existingUser)
+    const { name, email, phone, password } = req.body;
+
+    if (!name?.trim() || !email?.trim() || !password) {
+      return res.status(400).json({ error: "Name, email and password are required" });
+    }
+    if (password.length < 8) {
+      return res.status(400).json({ error: "Password must be at least 8 characters" });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const existingUser = await User.findOne({ email: normalizedEmail });
+    if (existingUser) {
       return res.status(400).json({ error: "Email already registered" });
+    }
 
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(password, salt);
-
-    const user = new User({
-      name,
-      email,
-      phone: phone || "",
+    const hashedPassword = await bcrypt.hash(password, 12);
+    const user = await User.create({
+      name: name.trim(),
+      email: normalizedEmail,
+      phone: phone?.trim() || "",
       password: hashedPassword,
-      type,
+      type: "customer",
     });
-    await user.save();
-    res
-      .status(201)
-      .json({ message: "User registered successfully", user: { name, email, phone: user.phone, type: user.type } });
+
+    res.status(201).json({
+      message: "User registered successfully",
+      user: { name: user.name, email: user.email, phone: user.phone, type: user.type },
+    });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
 };
 
-// Get a single user by email
+// Get a single user by email. Route-level authorization ensures ownership/admin access.
 export const getUserById = async (req, res) => {
   try {
     const user = await User.findOne({
-      email: req.params.email,
+      email: req.params.email.trim().toLowerCase(),
       isBlocked: false,
-    });
+    }).select("-password");
+
     if (!user) return res.status(404).json({ error: "User not found" });
     res.json({ name: user.name, email: user.email, phone: user.phone || "", type: user.type });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Failed to fetch user" });
   }
 };
 
-// Update a user by email
+// Update only profile fields; type, email and blocked status cannot be changed here.
 export const updateUser = async (req, res) => {
   try {
     const { name, phone, password } = req.body;
     const updateData = {};
-    if (name) updateData.name = name;
-    if (phone !== undefined) updateData.phone = phone;
-    if (password) {
-      const salt = await bcrypt.genSalt(10);
-      updateData.password = await bcrypt.hash(password, salt);
+
+    if (name !== undefined) {
+      if (!name.trim()) return res.status(400).json({ error: "Name cannot be empty" });
+      updateData.name = name.trim();
+    }
+    if (phone !== undefined) updateData.phone = phone.trim();
+    if (password !== undefined) {
+      if (password.length < 8) {
+        return res.status(400).json({ error: "Password must be at least 8 characters" });
+      }
+      updateData.password = await bcrypt.hash(password, 12);
     }
 
     const user = await User.findOneAndUpdate(
-      { email: req.params.email, isBlocked: false },
+      { email: req.params.email.trim().toLowerCase(), isBlocked: false },
       { $set: updateData },
       { new: true, runValidators: true }
-    );
+    ).select("-password");
+
     if (!user) return res.status(404).json({ error: "User not found" });
     res.json({
       message: "User updated successfully",
@@ -80,17 +98,17 @@ export const updateUser = async (req, res) => {
   }
 };
 
-// Login user
 export const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
-    const user = await User.findOne({ email, isBlocked: false });
-    if (!user)
-      return res.status(400).json({ error: "Invalid email or password" });
+    const user = await User.findOne({
+      email: email?.trim().toLowerCase(),
+      isBlocked: false,
+    });
 
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch)
+    if (!user || !password || !(await bcrypt.compare(password, user.password))) {
       return res.status(400).json({ error: "Invalid email or password" });
+    }
 
     const token = jwt.sign(
       { id: user._id, email: user.email, type: user.type },
@@ -104,6 +122,6 @@ export const loginUser = async (req, res) => {
       user: { name: user.name, email: user.email, phone: user.phone || "", type: user.type },
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Login failed" });
   }
 };
