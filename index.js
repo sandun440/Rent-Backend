@@ -17,7 +17,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = process.env.PORT || 5000;
-const frontendOrigin = process.env.FRONTEND_URL || "http://localhost:5173";
+const frontendOrigin = process.env.FRONTEND_URL || "https://rentserviceudawalawa.vercel.app";
 
 app.use(cors({ origin: frontendOrigin }));
 app.use(express.json({ limit: "7mb" }));
@@ -26,6 +26,8 @@ app.use(express.urlencoded({ limit: "1mb", extended: true }));
 const uploadsDir = path.join(__dirname, "uploads");
 if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 app.use("/uploads", express.static(uploadsDir));
+
+app.get("/health", (req, res) => res.json({ status: "ok" }));
 
 app.use("/api", bicycleRoutes);
 app.use("/api", userRoutes);
