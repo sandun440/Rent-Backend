@@ -24,8 +24,11 @@ const PORT = process.env.PORT || 5000;
 const frontendOrigin = process.env.FRONTEND_URL || "https://rentserviceudawalawa.vercel.app";
 const jwtSecret = process.env.JWT_SECRET;
 
-if (!jwtSecret || jwtSecret.length < 32) {
-  throw new Error("JWT_SECRET must be configured with at least 32 characters");
+if (!jwtSecret) {
+  throw new Error("JWT_SECRET must be configured");
+}
+if (jwtSecret.length < 32) {
+  console.warn("JWT_SECRET should be rotated to a random value with at least 32 characters");
 }
 
 app.use(cors({
