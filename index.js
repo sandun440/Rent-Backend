@@ -16,11 +16,38 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const app = express();
+app.disable("x-powered-by");
 app.set("trust proxy", 1);
+mongoose.set("sanitizeFilter", true);
+
 const PORT = process.env.PORT || 5000;
 const frontendOrigin = process.env.FRONTEND_URL || "https://rentserviceudawalawa.vercel.app";
+const jwtSecret = process.env.JWT_SECRET;
 
-app.use(cors({ origin: frontendOrigin }));
+if (!jwtSecret || jwtSecret.length < 32) {
+  throw new Error("JWT_SECRET must be configured with at least 32 characters");
+}
+
+app.use(cors({
+  origin: frontendOrigin,
+  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+  optionsSuccessStatus: 204,
+}));
+
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+  if (req.secure) {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
+  next();
+});
+
 app.use(express.json({ limit: "7mb" }));
 app.use(express.urlencoded({ limit: "1mb", extended: true }));
 
@@ -43,6 +70,13 @@ app.post("/api/upload", verifyToken, isAdmin, (req, res) => {
     const buffer = Buffer.from(matches[2], "base64");
     if (buffer.length > 5 * 1024 * 1024) {
       return res.status(413).json({ error: "Image must be 5MB or smaller" });
+    }
+
+    const isJpeg = buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    const isPng = buffer.length > 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    const isWebp = buffer.length > 12 && buffer.subarray(0, 4).toString() === "RIFF" && buffer.subarray(8, 12).toString() === "WEBP";
+    if ((matches[1] === "image/jpeg" && !isJpeg) || (matches[1] === "image/png" && !isPng) || (matches[1] === "image/webp" && !isWebp)) {
+      return res.status(400).json({ error: "Image content does not match its file type" });
     }
 
     const extension = matches[1].split("/")[1].replace("jpeg", "jpg");
