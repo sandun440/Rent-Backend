@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import Bicycle from "../models/Bicycle.js";
 import Order from "../models/Order.js";
 
@@ -6,8 +7,8 @@ export const getAllBicycles = async (req, res) => {
     const vehicles = await Bicycle.find().lean();
     const now = new Date();
     const bookings = await Order.find({
-      status: { $in: ["pending", "active"] },
-      endTime: { $gte: now },
+      status: mongoose.trusted({ $in: ["pending", "active"] }),
+      endTime: mongoose.trusted({ $gte: now }),
     })
       .select("bicyclenumber")
       .lean();
