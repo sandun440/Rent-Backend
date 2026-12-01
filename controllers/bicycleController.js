@@ -5,24 +5,23 @@ export const getAllBicycles = async (req, res) => {
   try {
     const vehicles = await Bicycle.find().lean();
     const now = new Date();
+    const bookings = await Order.find({
+      status: { $in: ["pending", "active"] },
+      endTime: { $gte: now },
+    })
+      .select("bicyclenumber")
+      .lean();
 
-    const vehiclesWithStatus = await Promise.all(
-      vehicles.map(async (vehicle) => {
-        const activeBooking = await Order.exists({
-          bicyclenumber: vehicle.bicyclenumber,
-          status: { $in: ["pending", "active"] },
-          endTime: { $gte: now },
-        });
+    const bookedNumbers = new Set(bookings.map((booking) => booking.bicyclenumber));
 
-        return {
-          ...vehicle,
-          isBooked: Boolean(activeBooking),
-        };
-      })
+    res.json(
+      vehicles.map((vehicle) => ({
+        ...vehicle,
+        isBooked: bookedNumbers.has(vehicle.bicyclenumber),
+      }))
     );
-
-    res.json(vehiclesWithStatus);
-  } catch {
+  } catch (err) {
+    console.error("Error fetching vehicles:", err);
     res.status(500).json({ error: "Failed to fetch vehicles" });
   }
 };
