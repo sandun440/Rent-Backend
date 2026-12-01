@@ -2,6 +2,30 @@ import User from "../models/User.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 
+const loginAttempts = new Map();
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const MAX_LOGIN_FAILURES = 10;
+
+const getLoginKey = (req, email) => `${req.ip}:${email.trim().toLowerCase()}`;
+
+const isLoginRateLimited = (key) => {
+  const entry = loginAttempts.get(key);
+  if (!entry) return false;
+  if (Date.now() - entry.firstAttempt > LOGIN_WINDOW_MS) {
+    loginAttempts.delete(key);
+    return false;
+  }
+  return entry.failures >= MAX_LOGIN_FAILURES;
+};
+
+const recordLoginFailure = (key) => {
+  const entry = loginAttempts.get(key) || { failures: 0, firstAttempt: Date.now() };
+  entry.failures += 1;
+  loginAttempts.set(key, entry);
+};
+
+const clearLoginFailures = (key) => loginAttempts.delete(key);
+
 // Get all users (exclude blocked users)
 export const getAllUsers = async (req, res) => {
   try {
@@ -101,15 +125,27 @@ export const updateUser = async (req, res) => {
 export const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
+    const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+    const loginKey = getLoginKey(req, normalizedEmail);
+
+    if (!normalizedEmail || typeof password !== "string") {
+      return res.status(400).json({ error: "Invalid email or password" });
+    }
+    if (isLoginRateLimited(loginKey)) {
+      return res.status(429).json({ error: "Too many login attempts. Try again later." });
+    }
+
     const user = await User.findOne({
-      email: email?.trim().toLowerCase(),
+      email: normalizedEmail,
       isBlocked: false,
     });
 
-    if (!user || !password || !(await bcrypt.compare(password, user.password))) {
+    if (!user || !(await bcrypt.compare(password, user.password))) {
+      recordLoginFailure(loginKey);
       return res.status(400).json({ error: "Invalid email or password" });
     }
 
+    clearLoginFailures(loginKey);
     const token = jwt.sign(
       { id: user._id, email: user.email, type: user.type },
       process.env.JWT_SECRET,
