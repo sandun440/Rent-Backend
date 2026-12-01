@@ -1,8 +1,27 @@
 import Bicycle from "../models/Bicycle.js";
+import Order from "../models/Order.js";
 
 export const getAllBicycles = async (req, res) => {
   try {
-    res.json(await Bicycle.find());
+    const vehicles = await Bicycle.find().lean();
+    const now = new Date();
+
+    const vehiclesWithStatus = await Promise.all(
+      vehicles.map(async (vehicle) => {
+        const activeBooking = await Order.exists({
+          bicyclenumber: vehicle.bicyclenumber,
+          status: { $in: ["pending", "active"] },
+          endTime: { $gte: now },
+        });
+
+        return {
+          ...vehicle,
+          isBooked: Boolean(activeBooking),
+        };
+      })
+    );
+
+    res.json(vehiclesWithStatus);
   } catch {
     res.status(500).json({ error: "Failed to fetch vehicles" });
   }
