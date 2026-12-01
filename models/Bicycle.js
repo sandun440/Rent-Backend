@@ -5,13 +5,13 @@ const bicycleSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   vehicleCategory: {
     type: String,
-    enum: ["bicycle", "threewheeler"],
+    enum: ["bicycle", "threewheeler", "scooter"],
     default: "bicycle",
     required: true,
   },
   type: {
     type: String,
-    enum: ["Mountain", "Road", "Hybrid", "Other", "Standard", "Tourist", "AC"],
+    enum: ["Mountain", "Road", "Hybrid", "Other", "Standard", "Tourist", "AC", "Electric", "Petrol"],
     required: true,
   },
   pricePerHour: { type: Number, required: true, min: 0 },
