@@ -51,6 +51,10 @@ export const getOrdersByEmail = async (req, res) => {
 export const createOrder = async (req, res) => {
   try {
     const { phone, bicyclenumber, startTime, endTime, rentalType } = req.body;
+    const phoneNumber = typeof phone === "string" ? phone.trim() : "";
+    if (!phoneNumber) {
+      return res.status(400).json({ error: "Phone number is required to place an order" });
+    }
     const userEmail = req.user.email;
 
     const user = await User.findOne({ email: userEmail, isBlocked: false });
@@ -76,15 +80,15 @@ export const createOrder = async (req, res) => {
       return res.status(409).json({ error: "This vehicle is already reserved for the selected time window." });
     }
 
-    if (phone && !user.phone?.trim()) {
-      user.phone = phone.trim();
+    if (!user.phone?.trim()) {
+      user.phone = phoneNumber;
       await user.save();
     }
 
     const order = await Order.create({
       userEmail,
       name: user.name,
-      phone: phone?.trim() || user.phone || "",
+      phone: phoneNumber,
       bicyclenumber,
       rentalType,
       startTime: start,
