@@ -21,7 +21,20 @@ app.set("trust proxy", 1);
 mongoose.set("sanitizeFilter", true);
 
 const PORT = process.env.PORT || 5000;
-const frontendOrigin = process.env.FRONTEND_URL || "https://rentserviceudawalawa.vercel.app";
+const defaultOrigins = [
+  "https://rentserviceudawalawa.lk",
+  "https://www.rentserviceudawalawa.lk",
+  "https://rentserviceudawalawa.vercel.app",
+];
+const envOrigins = (process.env.FRONTEND_URL || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+const allowedOrigins = new Set([
+  ...defaultOrigins,
+  ...envOrigins,
+  ...(process.env.NODE_ENV !== "production" ? ["http://localhost:5173", "http://localhost:3000"] : []),
+]);
 const jwtSecret = process.env.JWT_SECRET;
 
 if (!jwtSecret) {
@@ -32,7 +45,12 @@ if (jwtSecret.length < 32) {
 }
 
 app.use(cors({
-  origin: frontendOrigin,
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.has(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error("Not allowed by CORS"));
+  },
   methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"],
   optionsSuccessStatus: 204,
